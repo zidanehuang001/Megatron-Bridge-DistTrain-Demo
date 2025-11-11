@@ -180,9 +180,10 @@ class TestQuantizationWorkflow:
     @pytest.mark.parametrize(
         "quant_tp,quant_pp,gen_tp,gen_pp,test_name",
         [
+            (1, 1, 2, 1, "TP1_to_TP2"),  # quantize with tp=1, generate with tp=2
             (2, 1, 1, 1, "TP2_to_Single"),  # quantize with tp=2, generate with tp=1
             (1, 1, 1, 2, "PP1_to_PP2"),  # quantize with pp=1, generate with pp=2
-            (1, 2, 1, 1, "PP2_to_Single"),  # additional: quantize pp=2, generate single
+            (1, 2, 1, 1, "PP2_to_Single"),  # quantize pp=2, generate single
         ],
     )
     def test_quantization_and_generation_parallelism(self, tmp_path, quant_tp, quant_pp, gen_tp, gen_pp, test_name):
