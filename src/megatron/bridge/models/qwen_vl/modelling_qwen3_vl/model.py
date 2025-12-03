@@ -13,6 +13,7 @@
 # limitations under the License.
 
 import torch
+from typing import Any, Optional, Dict
 from megatron.core import InferenceParams, mpu, tensor_parallel
 from megatron.core.packed_seq_params import PackedSeqParams
 from megatron.core.transformer import MegatronModule
@@ -72,6 +73,9 @@ class Qwen3VLModel(MegatronModule):
         self.add_decoder = add_decoder
 
         self.encoder_hidden_state = None
+        self.current_microbatch = None
+        self.vision_embeds = None
+        self.deepstack_feature_lists = None
         self.vision_model = None
         self.language_model = None
         self.image_token_id = language_transformer_config.image_token_id
@@ -121,6 +125,17 @@ class Qwen3VLModel(MegatronModule):
         if self.add_decoder:
             return self.language_model.shared_embedding_or_output_weight()
         return None
+
+    def set_current_microbatch(self, current_microbatch):
+        self.current_microbatch = current_microbatch
+    def get_current_microbatch(self):
+        return self.current_microbatch
+        
+    def set_vision_embeds(self, vision_embeds):
+        self.vision_embeds = vision_embeds
+
+    def set_deepstack_feature_lists(self, deepstack_feature_lists):
+        self.deepstack_feature_lists = deepstack_feature_lists
 
     def set_input_tensor(self, input_tensor) -> None:
         # This is usually handled in schedules.py but some inference code still
@@ -191,6 +206,7 @@ class Qwen3VLModel(MegatronModule):
         video_grid_thw: torch.Tensor = None,
         # cat set at dataset
         image_input_mask: torch.Tensor = None,
+        execute_mode: Optional[Dict[str, Any]] = None
     ) -> torch.Tensor:
         """Forward function of the Qwen3VL model.
 
@@ -222,6 +238,32 @@ class Qwen3VLModel(MegatronModule):
         deepstack_feature_lists = None
         # position ids is computed within the model
         position_ids = None
+        execute_mode = execute_mode or {
+            "execute_get_batch": True,
+            "execute_vision_model_forward": True,
+            "execute_language_model_forward": True,
+        }
+        assert isinstance(execute_mode, dict), f"execute_mode must be a dictionary, got {type(execute_mode)}"
+        assert execute_mode.keys() == {"execute_get_batch", "execute_vision_model_forward", "execute_language_model_forward"}, f"execute_mode must have keys {'execute_get_batch', 'execute_vision_model_forward', 'execute_language_model_forward'}, got {execute_mode.keys()}"
+        if execute_mode["execute_vision_model_forward"] and not execute_mode["execute_language_model_forward"]:
+            assert image_grid_thw is not None
+            if image_grid_thw is not None:
+                image_mask = image_input_mask
+                if image_mask is None:
+                    image_mask = (input_ids == self.image_token_id).contiguous()
+                vision_grid_thw = image_grid_thw
+                vision_data = pixel_values
+                video_start_index = image_mask.sum().item()
+                assert video_start_index > 0
+
+            vision_embeds = None
+            assert vision_grid_thw is not None and vision_grid_thw.shape[0] > 0
+            if vision_grid_thw is not None and vision_grid_thw.shape[0] > 0:
+                vision_embeds, deepstack_feature_lists = self.vision_model(
+                    hidden_states=vision_data,
+                    grid_thw=vision_grid_thw,
+                )
+            return vision_embeds, deepstack_feature_lists
 
         if self.pre_process:
             if image_grid_thw is not None:
@@ -233,12 +275,16 @@ class Qwen3VLModel(MegatronModule):
                 video_start_index = image_mask.sum().item()
                 assert video_start_index > 0
 
-            vision_embeds = None
+            # vision_embeds = None
             if vision_grid_thw is not None and vision_grid_thw.shape[0] > 0:
-                vision_embeds, deepstack_feature_lists = self.vision_model(
-                    hidden_states=vision_data,
-                    grid_thw=vision_grid_thw,
-                )
+                if execute_mode["execute_vision_model_forward"]: 
+                    vision_embeds, deepstack_feature_lists = self.vision_model(
+                        hidden_states=vision_data,
+                        grid_thw=vision_grid_thw,
+                    )
+                else:
+                    vision_embeds = self.vision_embeds
+                    deepstack_feature_lists = self.deepstack_feature_lists
 
             combined_embeddings = self.language_model.embedding(
                 input_ids=input_ids,
@@ -260,7 +306,7 @@ class Qwen3VLModel(MegatronModule):
                         f"Expect video token start index in range [0, {vision_embeds.shape[0]}], but got "
                         f"{video_start_index}"
                     )
-                assert video_embeds is None, "not support video now"
+                assert video_embeds is None, f"not support video now, execute_mode:{execute_mode}, video_start_index:{video_start_index}, vision_embeds.shape:{vision_embeds.shape}"
 
                 if image_embeds is not None:
                     combined_embeddings = combined_embeddings.transpose(0, 1).contiguous()

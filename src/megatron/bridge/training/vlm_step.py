@@ -14,12 +14,12 @@
 
 import logging
 from functools import partial
-from typing import Any, Iterable
+from typing import Any, Iterable, Optional, Dict
 
 import torch
 from megatron.core.models.gpt import GPTModel
 from megatron.core.pipeline_parallel.utils import is_pp_first_stage, is_pp_last_stage
-from megatron.core.utils import get_batch_on_this_cp_rank, get_model_config
+from megatron.core.utils import get_batch_on_this_cp_rank, get_model_config, get_attr_wrapped_model
 
 from megatron.bridge.training.config import ConfigContainer
 from megatron.bridge.training.losses import (
@@ -128,7 +128,7 @@ def get_batch(
     #     return None, None, None, None, None, None, None, None, None
     is_first = True
     is_last = True
-
+    print(f"for debug, rank {torch.distributed.get_rank()}, get batch from iterator")
     batch = get_batch_from_iterator(
         data_iterator,
         use_mtp,
@@ -210,7 +210,11 @@ def get_batch(
 
 
 def forward_step(
-    state: GlobalState, data_iterator: Iterable, model: GPTModel, return_schedule_plan: bool = False
+    state: GlobalState, 
+    data_iterator: Iterable, 
+    model: GPTModel, 
+    return_schedule_plan: bool = False, 
+    execute_mode: Optional[Dict[str, Any]] = None
 ) -> tuple[torch.Tensor, partial]:
     """Forward training step.
 
@@ -229,27 +233,46 @@ def forward_step(
     config = get_model_config(model)
     use_mtp = (getattr(config, "mtp_num_layers", None) or 0) > 0
 
-    timers("batch-generator", log_level=2).start()
-    with straggler_timer(bdata=True):
-        (
-            tokens,
-            labels,
-            loss_mask,
-            attention_mask,
-            position_ids,
-            cu_seqlens,
-            cu_seqlens_argmin,
-            max_seqlen,
-            visual_inputs,
-        ) = get_batch(data_iterator, state.cfg, use_mtp, pg_collection=get_pg_collection(model))
-    timers("batch-generator").stop()
+    # TODO(shifang): change to simpler way.
+    if execute_mode is None:
+        execute_mode = {
+            "execute_get_batch": True,
+            "execute_vision_model_forward": True,
+            "execute_language_model_forward": True,
+        }
+    assert isinstance(execute_mode, dict), f"execute_mode must be a dictionary, got {type(execute_mode)}"
+    assert execute_mode.keys() == {"execute_get_batch", "execute_vision_model_forward", "execute_language_model_forward"}, f"execute_mode must have keys {'execute_get_batch', 'execute_vision_model_forward', 'execute_language_model_forward'}, got {execute_mode.keys()}"
+    model.execute_mode = execute_mode
 
+    if execute_mode["execute_get_batch"]:
+        timers("batch-generator", log_level=2).start()
+        with straggler_timer(bdata=True):
+            batch = get_batch(data_iterator, state.cfg, use_mtp, pg_collection=get_pg_collection(model))
+        timers("batch-generator").stop()
+    else:
+        get_current_microbatch = get_attr_wrapped_model(model, "get_current_microbatch")
+        batch = get_current_microbatch()
+    if not execute_mode["execute_vision_model_forward"] and not execute_mode["execute_language_model_forward"]:
+        assert execute_mode["execute_get_batch"], f"execute_mode must have execute_get_batch=True when execute_vision_model_forward=False and execute_language_model_forward=False, got {execute_mode}"
+        return batch
+    (
+        tokens,
+        labels,
+        loss_mask,
+        attention_mask,
+        position_ids,
+        cu_seqlens,
+        cu_seqlens_argmin,
+        max_seqlen,
+        visual_inputs,
+    ) = batch
     forward_args = {
         "input_ids": tokens,
         "position_ids": position_ids,
         "attention_mask": attention_mask,
         "labels": labels,
     }
+    forward_args["execute_mode"] = execute_mode
 
     if visual_inputs is not None:
         forward_args.update(visual_inputs.normalized_for_model())
