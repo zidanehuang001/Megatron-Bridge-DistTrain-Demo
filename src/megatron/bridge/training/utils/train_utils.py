@@ -440,11 +440,13 @@ def training_log(
     if writer and (iteration % logger_config.tensorboard_log_interval == 0):
         if config.profiling:
             if config.profiling.record_memory_history and is_last_rank():
-                snapshot = torch.cuda.memory._snapshot()
-                from pickle import dump
+                if iteration == 5:
+                    print(f"for debug, Recording memory snapshot at iteration {iteration}")
+                    snapshot = torch.cuda.memory._snapshot()
+                    from pickle import dump
 
-                with open(config.profiling.memory_snapshot_path, "wb") as f:
-                    dump(snapshot, f)
+                    with open(config.profiling.memory_snapshot_path, "wb") as f:
+                        dump(snapshot, f)
         if logger_config.log_throughput_to_tensorboard:
             throughput_report = report_throughput(
                 iteration=iteration,

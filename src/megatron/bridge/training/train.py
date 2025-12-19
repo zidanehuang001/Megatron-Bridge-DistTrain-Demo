@@ -241,6 +241,16 @@ def train(
             optimizers=[optimizer],
         )
 
+    if config.profiling.record_memory_history:
+        print(f"for debug, in mbridge train(), start to record memory history")
+        torch.cuda.memory._record_memory_history(
+            True,
+            # keep 100,000 alloc/free events from before the snapshot
+            trace_alloc_max_entries=100000,
+            # record stack information for the trace events
+            trace_alloc_record_context=True,
+        )
+
     # Track train step elapsed time for throughput logging
     history_wct = None
     if config.logger.log_throughput_to_tensorboard:
