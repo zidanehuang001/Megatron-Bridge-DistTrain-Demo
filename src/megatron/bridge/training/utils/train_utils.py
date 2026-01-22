@@ -440,10 +440,7 @@ def training_log(
             timers.write_to_wandb(timers_to_log, wandb_writer, iteration, normalizer=total_iterations, reset=True)
 
     if config.profiling:
-        if config.profiling.record_memory_history and get_rank_safe() in config.profiling.profile_ranks:
-            assert config.logger.tensorboard_dir is not None, (
-                "Tensorboard directory must be set when profiling memory history"
-            )
+        if config.profiling.record_memory_history and get_rank_safe() in config.profiling.profile_ranks and iteration == config.profiling.profile_step_end:
             snapshot = torch.cuda.memory._snapshot()
             from pickle import dump
 
