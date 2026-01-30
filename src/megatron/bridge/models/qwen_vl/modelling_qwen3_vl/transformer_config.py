@@ -104,4 +104,6 @@ def get_vision_model_config(config: Qwen3VLTransformerConfig, hf_config):
     config.account_for_loss_in_pipeline_split = None
     # encoder does not support apply_rope_fusion currently. 
     config.apply_rope_fusion = False
+    # do not support cuda graph for encoder
+    config.cuda_graph_impl = None
     return config
