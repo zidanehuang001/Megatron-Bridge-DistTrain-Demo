@@ -140,22 +140,22 @@ def setup(
         get_position_embedding_ranks=get_position_embedding_ranks,
         restart_store=restart_store,
     )
-    assert pg_collection is not None, "pg_collection is required"
-    assert pg_collection_dict['language_module'] is not None, "pg_collection for language module is required"
-    assert pg_collection_dict['vision_module'] is not None, "pg_collection for vision module is required"
-    assert grid_dict is not None, "grid_dict is required"
-    topology = {
-        'vision_module': ['language_module'],  # vision_module sends forward results to language_module
-        'language_module': [],  # language_module is the last stage here
-    }
-    # Create multimodule communicator
-    cfg.model.p2p_communicator = MultiModulePipelineCommunicator(
-        grid_dict, topology, cfg.model, dim_mapping={'b': 0, 's': 1, 'h': 2}
-    )
-    cfg.model.pg_collection = pg_collection
-    # cfg.model.grid_dict = grid_dict
-    # cfg.model.pg_collection_dict = pg_collection_dict
     if hasattr(cfg.model, "use_dist_train") and cfg.model.use_dist_train:
+        assert cfg.dist.use_decentralized_pg, "use_decentralized_pg should be True for dist train"
+        assert pg_collection is not None, "pg_collection is required"
+        assert pg_collection_dict['language_module'] is not None, "pg_collection for language module is required"
+        assert pg_collection_dict['vision_module'] is not None, "pg_collection for vision module is required"
+        assert grid_dict is not None, "grid_dict is required"
+        topology = {
+            'vision_module': ['language_module'],  # vision_module sends forward results to language_module
+            'language_module': [],  # language_module is the last stage here
+        }
+        # Create multimodule communicator
+        cfg.model.p2p_communicator = MultiModulePipelineCommunicator(
+            grid_dict, topology, cfg.model, dim_mapping={'b': 0, 's': 1, 'h': 2}
+        )
+        cfg.model.pg_collection = pg_collection
+
         if is_rank_in_pg(pg_collection_dict['vision_module']):
             cfg.model.add_encoder = True
         else:

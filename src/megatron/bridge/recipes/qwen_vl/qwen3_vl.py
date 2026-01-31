@@ -386,7 +386,7 @@ def _qwen3_vl_common(
             hf_processor_path=_processor_model,
             prompt="Describe this image.",
             num_workers=1,
-            dataloader_type="single",
+            dataloader_type="cyclic", # to avoid data loading issue for dist train
             data_sharding=True,
             pin_memory=True,
             persistent_workers=False,
