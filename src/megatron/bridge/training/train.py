@@ -36,7 +36,6 @@ from megatron.core.optimizer.distrib_optimizer import DistributedOptimizer
 from megatron.core.optimizer.qk_clip import clip_qk
 from megatron.core.optimizer_param_scheduler import OptimizerParamScheduler
 from megatron.core.parallel_state import update_pg_timeout
-from megatron.core.pipeline_parallel.p2p_communication import P2PCommunicator
 from megatron.core.pipeline_parallel.schedules import get_forward_backward_func, forward_backward_pipelining_without_interleaving
 from megatron.core.pipeline_parallel.multimodule_communicator import MultiModulePipelineCommunicator
 from megatron.core.pipeline_parallel.utils import (
@@ -680,11 +679,6 @@ def train_step(
             adjust_tensor_shapes_fn = None
 
         # Forward pass.
-        if cfg.model.use_dist_train:
-            p2p_communicator = cfg.model.p2p_communicator
-            assert isinstance(p2p_communicator, MultiModulePipelineCommunicator), "p2p_communicator should be a MultiModulePipelineCommunicator"
-        else:
-            p2p_communicator = P2PCommunicator(pp_group=pg_collection.pp, config=model_config)
         losses_reduced = forward_backward_func(
             forward_step_func=forward_step_func,
             data_iterator=forward_backward_data_iterator,
@@ -695,7 +689,7 @@ def train_step(
             decoder_seq_length=seq_length,
             forward_only=False,
             adjust_tensor_shapes_fn=adjust_tensor_shapes_fn,
-            p2p_communicator=p2p_communicator,
+            p2p_communicator=cfg.model.p2p_communicator,
             pg_collection=pg_collection,
         )
     should_checkpoint, should_exit, exit_code = rerun_state_machine.should_checkpoint_and_exit()

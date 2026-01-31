@@ -50,6 +50,7 @@ from megatron.bridge.training.tensor_inspect import (
     initialize_tensor_inspect_pre_model_initialization,
 )
 from megatron.core.pipeline_parallel.multimodule_communicator import MultiModulePipelineCommunicator
+from megatron.core.pipeline_parallel.p2p_communication import P2PCommunicator
 from megatron.bridge.training.utils.train_utils import is_rank_in_pg
 
 
@@ -154,18 +155,15 @@ def setup(
         cfg.model.p2p_communicator = MultiModulePipelineCommunicator(
             grid_dict, topology, cfg.model, dim_mapping={'b': 0, 's': 1, 'h': 2}
         )
-        cfg.model.pg_collection = pg_collection
 
-        if is_rank_in_pg(pg_collection_dict['vision_module']):
-            cfg.model.add_encoder = True
-        else:
-            cfg.model.add_encoder = False
-        if is_rank_in_pg(pg_collection_dict['language_module']):
-            cfg.model.add_decoder = True
-        else:
-            cfg.model.add_decoder = False
+        cfg.model.add_encoder = is_rank_in_pg(pg_collection_dict['vision_module'])
+        cfg.model.add_decoder = is_rank_in_pg(pg_collection_dict['language_module'])
         assert cfg.model.add_encoder or cfg.model.add_decoder, "add_encoder and add_decoder should not be both False"
         assert not (cfg.model.add_encoder and cfg.model.add_decoder), "add_encoder and add_decoder should not be both True"
+    else:
+        cfg.model.p2p_communicator = P2PCommunicator(pp_group=pg_collection.pp, config=cfg.model)
+        cfg.model.add_encoder = True
+        cfg.model.add_decoder = True
     timers = state.timers
 
     if cfg.logger.log_progress:
