@@ -37,7 +37,8 @@ from megatron.core.optimizer.qk_clip import clip_qk
 from megatron.core.optimizer_param_scheduler import OptimizerParamScheduler
 from megatron.core.parallel_state import update_pg_timeout
 from megatron.core.pipeline_parallel.p2p_communication import P2PCommunicator
-from megatron.core.pipeline_parallel.schedules import get_forward_backward_func
+from megatron.core.pipeline_parallel.schedules import get_forward_backward_func, forward_backward_pipelining_without_interleaving
+from megatron.core.pipeline_parallel.multimodule_communicator import MultiModulePipelineCommunicator
 from megatron.core.pipeline_parallel.utils import (
     is_pp_first_stage,
     is_pp_last_stage,
@@ -236,6 +237,13 @@ def train(
     # Capture CUDA Graphs.
     cuda_graph_helper = None
     if model_config.cuda_graph_impl == "transformer_engine":
+        # for dist train, we need to use the num_warmup_microbatches from the config
+        if config.model.use_dist_train:
+            assert config.model.p2p_communicator is not None, "p2p_communicator is not set"
+            assert config.model.p2p_communicator.num_warmup_microbatches is not None, "num_warmup_microbatches is not set"
+            num_warmup_microbatches = config.model.p2p_communicator.num_warmup_microbatches
+        else:
+            num_warmup_microbatches = None
         cuda_graph_helper = TECudaGraphHelper(
             model=model,
             config=model_config,
@@ -243,6 +251,7 @@ def train(
             micro_batch_size=config.train.micro_batch_size,
             optimizers=[optimizer],
             pg_collection=pg_collection,
+            num_warmup_microbatches = num_warmup_microbatches
         )
 
     # Track train step elapsed time for throughput logging
@@ -254,7 +263,11 @@ def train(
     forward_backward_func = get_forward_backward_func(
         pp_size=pg_collection.pp.size(),
         vp_size=config.model.virtual_pipeline_model_parallel_size,
-    )
+    )    
+    if config.model.use_dist_train:
+        # hard code for dist train, need to modify later.
+        forward_backward_func = forward_backward_pipelining_without_interleaving
+
     if config.model.cuda_graph_impl == "local" and "full_iteration" in config.model.cuda_graph_scope:
         forward_backward_func = FullCudaGraphWrapper(
             forward_backward_func, cuda_graph_warmup_steps=config.model.cuda_graph_warmup_steps
@@ -667,7 +680,11 @@ def train_step(
             adjust_tensor_shapes_fn = None
 
         # Forward pass.
-        p2p_communicator = P2PCommunicator(pp_group=pg_collection.pp, config=model_config)
+        if cfg.model.use_dist_train:
+            p2p_communicator = cfg.model.p2p_communicator
+            assert isinstance(p2p_communicator, MultiModulePipelineCommunicator), "p2p_communicator should be a MultiModulePipelineCommunicator"
+        else:
+            p2p_communicator = P2PCommunicator(pp_group=pg_collection.pp, config=model_config)
         losses_reduced = forward_backward_func(
             forward_step_func=forward_step_func,
             data_iterator=forward_backward_data_iterator,
@@ -722,7 +739,7 @@ def train_step(
     if train_config.empty_unused_memory_level >= 2:
         torch.cuda.empty_cache()
 
-    if is_pp_last_stage(pg_collection.pp):
+    if p2p_communicator.is_pp_last_stage:
         # Average loss across microbatches.
         loss_reduced = {}
 
