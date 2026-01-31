@@ -166,7 +166,8 @@ def setup(
             cfg.model.add_decoder = True
         else:
             cfg.model.add_decoder = False
-
+        assert cfg.model.add_encoder or cfg.model.add_decoder, "add_encoder and add_decoder should not be both False"
+        assert not (cfg.model.add_encoder and cfg.model.add_decoder), "add_encoder and add_decoder should not be both True"
     timers = state.timers
 
     if cfg.logger.log_progress:

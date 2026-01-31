@@ -82,8 +82,14 @@ class Qwen3VLModel(MegatronModule):
 
         self.pre_process = pre_process
         self.post_process = post_process
-        self.add_encoder = add_encoder
-        self.add_decoder = add_decoder
+        if self.config.use_dist_train:
+            self.add_encoder = add_encoder
+            self.add_decoder = add_decoder
+            assert self.add_encoder or self.add_decoder, "add_encoder and add_decoder should not be both False for dist train"
+            assert not (self.add_encoder and self.add_decoder), "add_encoder and add_decoder should not be both True for dist train"
+        else:
+            self.add_encoder = self.pre_process
+            self.add_decoder = True
         print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.__init__(), self.config.use_dist_train: {self.config.use_dist_train}, self.add_encoder: {self.add_encoder}, self.add_decoder: {self.add_decoder}")
 
         self.encoder_hidden_state = None
@@ -114,7 +120,7 @@ class Qwen3VLModel(MegatronModule):
         self.vp_stage = None
         self.vp_size = self.config.virtual_pipeline_model_parallel_size
 
-        if self.pre_process:
+        if self.add_encoder:
             if not language_transformer_config.use_hf_vision_model:
                 # use megatron vision model
                 from .vision_model import Qwen3VLVisionModel
@@ -148,45 +154,38 @@ class Qwen3VLModel(MegatronModule):
                 if torch.cuda.is_available():
                     self.vision_model = self.vision_model.to("cuda")
                 print(f"rank {torch.distributed.get_rank()} use hf vision model")
-
-        self.language_model = Qwen3VLGPTModel(
-            config=language_transformer_config,
-            transformer_layer_spec=language_transformer_layer_spec,
-            vocab_size=language_transformer_config.vocab_size,
-            max_sequence_length=language_transformer_config.language_max_sequence_length,
-            parallel_output=parallel_output,
-            position_embedding_type="mrope",
-            rotary_percent=language_transformer_config.rotary_percent,
-            pre_process=self.pre_process,
-            post_process=self.post_process,
-            rotary_base=language_transformer_config.rotary_base,
-            fp16_lm_cross_entropy=language_transformer_config.fp16_lm_cross_entropy,
-            share_embeddings_and_output_weights=language_transformer_config.share_embeddings_and_output_weights,
-            scatter_embedding_sequence_parallel=False,
-            pg_collection=pg_collection,
-        )
-        if pre_process:
-            assert len(vision_transformer_config.deepstack_visual_indexes) <= len(
-                self.language_model.decoder.layers
-            ), (
-                "the deepstack_visual_embeds should on the first pp-stage of language model",
-                f"got {len(vision_transformer_config.deepstack_visual_indexes)} deepstack_visual_indexes, "
-                f" {len(self.language_model.decoder.layers)} language model layers",
+        if self.add_decoder:
+            self.language_model = Qwen3VLGPTModel(
+                config=language_transformer_config,
+                transformer_layer_spec=language_transformer_layer_spec,
+                vocab_size=language_transformer_config.vocab_size,
+                max_sequence_length=language_transformer_config.language_max_sequence_length,
+                parallel_output=parallel_output,
+                position_embedding_type="mrope",
+                rotary_percent=language_transformer_config.rotary_percent,
+                pre_process=self.pre_process,
+                post_process=self.post_process,
+                rotary_base=language_transformer_config.rotary_base,
+                fp16_lm_cross_entropy=language_transformer_config.fp16_lm_cross_entropy,
+                share_embeddings_and_output_weights=language_transformer_config.share_embeddings_and_output_weights,
+                scatter_embedding_sequence_parallel=False,
+                pg_collection=pg_collection,
             )
-
-        self.share_embeddings_and_output_weights = self.language_model.share_embeddings_and_output_weights
-
-        self.pg_collection = get_pg_collection(self)
-        # In order to support cuda graph,
-        # we need to set the decoder, rotary_pos_emb, and position_embedding_type
-        if self.language_model is not None:
+            if pre_process:
+                assert len(vision_transformer_config.deepstack_visual_indexes) <= len(
+                    self.language_model.decoder.layers
+                ), (
+                    "the deepstack_visual_embeds should on the first pp-stage of language model",
+                    f"got {len(vision_transformer_config.deepstack_visual_indexes)} deepstack_visual_indexes, "
+                    f" {len(self.language_model.decoder.layers)} language model layers",
+                )
+            self.share_embeddings_and_output_weights = self.language_model.share_embeddings_and_output_weights
+            # In order to support cuda graph for language model,
+            # we need to set the decoder, rotary_pos_emb, and position_embedding_type
             self.decoder = self.language_model.decoder
             self.rotary_pos_emb = self.language_model.rotary_pos_emb
             self.position_embedding_type = self.language_model.position_embedding_type
-        # if self.vision_model is not None:
-        #     self.decoder = self.vision_model.decoder
-        #     self.rotary_pos_emb = self.vision_model.rotary_pos_emb
-        #     # self.position_embedding_type = self.vision_model.position_embedding_type
+        self.pg_collection = get_pg_collection(self)
 
     def shared_embedding_or_output_weight(self):
         """This is a convenience method to surface the language model's word embeddings, which is
