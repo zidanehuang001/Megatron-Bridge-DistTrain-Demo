@@ -20,6 +20,7 @@ from collections import defaultdict
 from datetime import datetime
 from functools import partial
 from typing import TYPE_CHECKING, Any, Optional, Union
+import dataclasses
 
 import torch
 import torch.nn as nn
@@ -29,7 +30,7 @@ from megatron.core.transformer.module import MegatronModule
 from megatron.core.transformer.moe.moe_utils import track_moe_metrics
 from megatron.core.transformer.multi_token_prediction import MTPLossLoggingHelper
 from megatron.core.utils import get_data_parallel_group_if_dtensor, to_local_if_dtensor
-
+from megatron.core.process_groups_config import ProcessGroupCollection
 from megatron.bridge.training.config import ConfigContainer, TrainingConfig
 from megatron.bridge.training.forward_step_func_types import ForwardStepCallable
 from megatron.bridge.training.state import GlobalState, TrainState
@@ -1018,3 +1019,13 @@ def maybe_inject_state(
         return partial(forward_step_func, state)
     else:
         return forward_step_func
+
+
+def is_rank_in_pg(pg_collection: ProcessGroupCollection) -> bool:
+    """Check if the current rank is in the process group collection."""
+    current_rank = get_rank_safe()
+    for field in dataclasses.fields(pg_collection):
+        pg = getattr(pg_collection, field.name, None)
+        if pg and current_rank in torch.distributed.get_process_group_ranks(pg):
+            return True
+    return False

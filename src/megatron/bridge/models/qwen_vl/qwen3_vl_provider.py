@@ -152,6 +152,8 @@ class Qwen3VLModelProvider(Qwen3ModelProvider):
             pre_process=pre_process,
             post_process=post_process,
             pg_collection=self._pg_collection,
+            add_encoder=self.add_encoder,
+            add_decoder=self.add_decoder,
         )
 
         # Apply freeze options if any are enabled for fine-tuning
