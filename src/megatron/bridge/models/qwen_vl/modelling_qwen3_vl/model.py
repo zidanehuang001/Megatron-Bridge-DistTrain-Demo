@@ -195,21 +195,29 @@ class Qwen3VLModel(MegatronModule):
     def set_input_tensor(self, input_tensor: List[Dict[str, torch.Tensor]]):
         """Set input tensor for pipeline parallelism.
         """
-        current_rank = torch.distributed.get_rank()
+        if self.config.use_dist_train:
+            assert isinstance(input_tensor, list), "Input tensor must be a list"
+            assert len(input_tensor) == 1, "Input tensor must be a list of length 1"
+            assert isinstance(input_tensor[0], dict), "Input tensor[0] must be a dictionary"
+            input_dict = input_tensor[0]
 
-        assert isinstance(input_tensor, list), "Input tensor must be a list"
-        assert len(input_tensor) == 1, "Input tensor must be a list of length 1"
-        assert isinstance(input_tensor[0], dict), "Input tensor[0] must be a dictionary"
-        input_dict = input_tensor[0]
-        
-        if 'vision_module' in input_dict:
-            vision_module_output_tensor = input_dict['vision_module']
-            num_chunks = len(self.vision_transformer_config.deepstack_visual_indexes) + 1
-            chunks = torch.chunk(vision_module_output_tensor, chunks=num_chunks, dim=0)
-            self.vision_embeds = chunks[-1]
-            self.deepstack_feature_lists = chunks[:-1]
-        if 'language_module' in input_dict:
-            self.language_model.set_input_tensor(input_dict['language_module'])
+            if 'vision_module' in input_dict:
+                vision_module_output_tensor = input_dict['vision_module']
+                num_chunks = len(self.vision_transformer_config.deepstack_visual_indexes) + 1
+                chunks = torch.chunk(vision_module_output_tensor, chunks=num_chunks, dim=0)
+                self.vision_embeds = chunks[-1]
+                self.deepstack_feature_lists = chunks[:-1]
+            if 'language_module' in input_dict:
+                self.language_model.set_input_tensor(input_dict['language_module'])
+        else:
+            if not isinstance(input_tensor, list):
+                input_tensor = [input_tensor]
+            assert len(input_tensor) == 1, "input_tensor should only be length 1 for Qwen3VL"
+
+            if self.pre_process:
+                self.encoder_hidden_state = input_tensor[0]
+            else:
+                self.language_model.set_input_tensor(input_tensor[0])            
 
     def freeze(
         self,
@@ -343,14 +351,6 @@ class Qwen3VLModel(MegatronModule):
 
             vision_embeds = None
             if vision_grid_thw is not None and vision_grid_thw.shape[0] > 0:
-                if self.config.use_dist_train:
-                    assert cp_size == 1, "currently, dist train does not support context parallelism for encoder"
-                    num_chunks = self.config.dist_train_vision_chunk_size
-                    chunk_idx = self.pg_collection.dp.rank() % num_chunks
-                    vision_data_chunks = torch.chunk(vision_data, chunks=num_chunks, dim=0)
-                    vision_data = vision_data_chunks[chunk_idx]
-                    vision_grid_thw_chunks = torch.chunk(vision_grid_thw, chunks=num_chunks, dim=0)
-                    vision_grid_thw = vision_grid_thw_chunks[chunk_idx]
                 if cp_size > 1:
                     if cp_img_num is None:
                         assert images_padded is None
@@ -369,6 +369,14 @@ class Qwen3VLModel(MegatronModule):
                     vision_grid_thw = collapse_thw(vision_grid_thw)
                 if self.add_encoder:
                     nvtx_range_push(suffix="vision_module_forward")
+                    if self.config.use_dist_train:
+                        assert cp_size == 1, "currently, dist train does not support context parallelism for encoder"
+                        num_chunks = self.config.dist_train_vision_chunk_size
+                        chunk_idx = self.pg_collection.dp.rank() % num_chunks
+                        vision_data_chunks = torch.chunk(vision_data, chunks=num_chunks, dim=0)
+                        vision_data = vision_data_chunks[chunk_idx]
+                        vision_grid_thw_chunks = torch.chunk(vision_grid_thw, chunks=num_chunks, dim=0)
+                        vision_grid_thw = vision_grid_thw_chunks[chunk_idx]
                     if vision_data.shape[0] > 0:
                         vision_embeds, deepstack_feature_lists = self.vision_model(
                             hidden_states=vision_data,
@@ -408,6 +416,7 @@ class Qwen3VLModel(MegatronModule):
                             seqlen_on_cp_ranks,
                         )
             if self.language_model is None:
+                nvtx_range_pop(suffix="forward_pre_process")
                 return output_vision_module
             combined_embeddings = self.language_model.embedding(
                 input_ids=input_ids,
@@ -531,6 +540,7 @@ class Qwen3VLModel(MegatronModule):
             **kwargs,
         )
         nvtx_range_pop(suffix="forward_language_module")
-        if not is_pp_last_stage(self.pg_collection.pp):
-            return {'language_module': output}
+        if self.config.use_dist_train:
+            if not is_pp_last_stage(self.pg_collection.pp):
+                return {'language_module': output}
         return output

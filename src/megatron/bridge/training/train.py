@@ -679,7 +679,7 @@ def train_step(
             adjust_tensor_shapes_fn = None
 
         # Forward pass.
-        losses_reduced = forward_backward_func(
+        kwargs = dict(
             forward_step_func=forward_step_func,
             data_iterator=forward_backward_data_iterator,
             model=model,
@@ -689,9 +689,12 @@ def train_step(
             decoder_seq_length=seq_length,
             forward_only=False,
             adjust_tensor_shapes_fn=adjust_tensor_shapes_fn,
-            p2p_communicator=cfg.model.p2p_communicator,
             pg_collection=pg_collection,
         )
+        if cfg.model.pipeline_model_parallel_size > 1:
+            kwargs["p2p_communicator"] = cfg.model.p2p_communicator
+        losses_reduced = forward_backward_func(**kwargs)
+
     should_checkpoint, should_exit, exit_code = rerun_state_machine.should_checkpoint_and_exit()
     if should_exit:
         return {}, True, should_checkpoint, should_exit, exit_code, None, None, None
@@ -733,7 +736,7 @@ def train_step(
     if train_config.empty_unused_memory_level >= 2:
         torch.cuda.empty_cache()
 
-    if p2p_communicator.is_pp_last_stage:
+    if cfg.model.p2p_communicator.is_pp_last_stage:
         # Average loss across microbatches.
         loss_reduced = {}
 
