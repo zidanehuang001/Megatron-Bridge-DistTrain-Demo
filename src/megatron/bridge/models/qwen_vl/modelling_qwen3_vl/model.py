@@ -79,7 +79,8 @@ class Qwen3VLModel(MegatronModule):
         pg_collection: ProcessGroupCollection = None,
     ) -> None:
         super().__init__(config=language_transformer_config)
-
+        self.vision_transformer_config = vision_transformer_config
+        self.language_transformer_config = language_transformer_config
         vision_transformer_layer_spec.submodules.self_attention.module = Qwen3VLSelfAttention
 
         self.pre_process = pre_process
@@ -131,9 +132,6 @@ class Qwen3VLModel(MegatronModule):
                 )
 
                 megatron_vision_transformer_config = get_vision_model_config(copy(language_transformer_config), vision_transformer_config)
-                megatron_vision_transformer_config.pipeline_model_parallel_size = 1
-                megatron_vision_transformer_config.first_pipeline_num_layers = None
-
                 self.vision_model = Qwen3VLVisionModel(
                     megatron_vision_transformer_config,
                     vision_transformer_layer_spec,
@@ -142,7 +140,6 @@ class Qwen3VLModel(MegatronModule):
                     post_process=True,
                     pg_collection=pg_collection,
                 )
-                print(f"rank {torch.distributed.get_rank()} use megatron vision model")
             else:
                 # use hf vision model
                 from transformers.models.qwen3_vl.modeling_qwen3_vl import Qwen3VLVisionModel as Qwen3VLVisionModelHF
@@ -208,9 +205,11 @@ class Qwen3VLModel(MegatronModule):
         
         if 'vision_module' in input_dict:
             vision_module_output_tensor = input_dict['vision_module']
-            chunks = torch.chunk(vision_module_output_tensor, chunks=4, dim=0)  
+            num_chunks = len(self.vision_transformer_config.deepstack_visual_indexes) + 1
+            chunks = torch.chunk(vision_module_output_tensor, chunks=num_chunks, dim=0)
             self.vision_embeds = chunks[-1]
             self.deepstack_feature_lists = chunks[:-1]
+            print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.set_input_tensor(), self.vision_embeds.shape: {self.vision_embeds.shape}")
         if 'language_module' in input_dict:
             self.language_model.set_input_tensor(input_dict['language_module'])
 
@@ -362,6 +361,8 @@ class Qwen3VLModel(MegatronModule):
                         images_padded,
                     )
                     vision_grid_thw = collapse_thw(vision_grid_thw)
+                print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), before vision_model.forward(), vision_data.shape: {vision_data.shape}")
+                print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), before vision_model.forward(), vision_grid_thw.shape: {vision_grid_thw.shape}")
                 if self.add_encoder:
                     nvtx_range_push(suffix="vision_module_forward")
                     if vision_data.shape[0] > 0:
@@ -370,9 +371,6 @@ class Qwen3VLModel(MegatronModule):
                             grid_thw=vision_grid_thw,
                         )
                         print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), after vision_model.forward(), vision_data.shape: {vision_data.shape}")
-                        print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), after vision_model.forward(), vision_embeds.shape: {vision_embeds.shape}")
-                        print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), after vision_model.forward(), deepstack_feature_lists[0].shape: {deepstack_feature_lists[0].shape}")
-                        print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), after vision_model.forward(), vision_mask.shape: {vision_mask.shape}")                        
                     else:
                         vision_embeds = torch.zeros(
                             (0, self.language_model.config.hidden_size),
@@ -388,15 +386,17 @@ class Qwen3VLModel(MegatronModule):
                                     dtype=torch.bfloat16,
                                 )
                             )
-                    output_vision_module = {'vision_module': vision_embeds}
+                    vision_module_output = deepstack_feature_lists
+                    vision_module_output.append(vision_embeds)
+                    vision_module_output_tensor = torch.cat(vision_module_output, dim=0)
+                    output_vision_module = {'vision_module': vision_module_output_tensor}
+                    print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), output_vision_module['vision_module'].shape: {output_vision_module['vision_module'].shape}")
                     nvtx_range_pop(suffix="vision_module_forward")
                 else:
                     vision_embeds = self.vision_embeds
                     deepstack_feature_lists = self.deepstack_feature_lists
                     if vision_embeds is not None:
                         print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), get by set_input_tensor(), vision_embeds.shape: {vision_embeds.shape}")
-                        print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), get by set_input_tensor(), deepstack_feature_lists[0].shape: {deepstack_feature_lists[0].shape}")
-                        print(f"for debug, rank {torch.distributed.get_rank()} in Qwen3VLModel.forward(), get by set_input_tensor(), vision_mask.shape: {vision_mask.shape}")                    
                 if cp_size > 1:
                     vision_embeds = AllGatherVisionEmbeddings.apply(
                         vision_embeds,

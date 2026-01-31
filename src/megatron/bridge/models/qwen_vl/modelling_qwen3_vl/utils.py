@@ -289,18 +289,19 @@ def reorganize_inputs(
     video_input_mask: torch.Tensor = None,
     image_token_id: int = 151655,
     video_token_id: int = 151656,
-    square_merge_size: int = 4,
+    square_merge_size: int = 4, # how to judge the square_merge_size?
 ):
+    # for only video input
     if pixel_values is None:
         if video_input_mask is None and pixel_values_videos is not None:
             video_input_mask = (input_ids == video_token_id).contiguous()
         return pixel_values_videos, video_grid_thw, video_input_mask
-
+    # for only image input
     if pixel_values_videos is None:
         if image_input_mask is None and pixel_values is not None:
             image_input_mask = (input_ids == image_token_id).contiguous()
         return pixel_values, image_grid_thw, image_input_mask
-
+    # for both video and image input
     image_thw_cpu = image_grid_thw.tolist()
     video_thw_cpu = video_grid_thw.tolist()
     vision_indexs = find_vision_id_index(input_ids.view(-1), image_token_id, video_token_id)
