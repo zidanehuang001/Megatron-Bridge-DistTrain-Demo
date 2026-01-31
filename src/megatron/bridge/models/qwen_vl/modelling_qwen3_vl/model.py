@@ -345,6 +345,14 @@ class Qwen3VLModel(MegatronModule):
 
             vision_embeds = None
             if vision_grid_thw is not None and vision_grid_thw.shape[0] > 0:
+                if self.config.use_dist_train:
+                    assert cp_size == 1, "currently, dist train does not support context parallelism for encoder"
+                    num_chunks = self.config.dist_train_vision_chunk_size
+                    chunk_idx = self.pg_collection.dp.rank() % num_chunks
+                    vision_data_chunks = torch.chunk(vision_data, chunks=num_chunks, dim=0)
+                    vision_data = vision_data_chunks[chunk_idx]
+                    vision_grid_thw_chunks = torch.chunk(vision_grid_thw, chunks=num_chunks, dim=0)
+                    vision_grid_thw = vision_grid_thw_chunks[chunk_idx]
                 if cp_size > 1:
                     if cp_img_num is None:
                         assert images_padded is None

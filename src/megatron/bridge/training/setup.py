@@ -158,8 +158,6 @@ def setup(
     if hasattr(cfg.model, "use_dist_train") and cfg.model.use_dist_train:
         if is_rank_in_pg(pg_collection_dict['vision_module']):
             cfg.model.add_encoder = True
-            # TODO(shifang): support different data parallel size for vision and language model in the future.
-            cfg.dataset.num_images = int(cfg.dataset.num_images/cfg.model.dist_train_vision_chunk_size)
         else:
             cfg.model.add_encoder = False
         if is_rank_in_pg(pg_collection_dict['language_module']):
