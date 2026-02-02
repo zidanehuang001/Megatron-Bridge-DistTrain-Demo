@@ -158,6 +158,63 @@ def qwen3_vl_235b_a22b_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs
     return _qwen3_vl_common(**combined_kwargs)
 
 
+def qwen3_vl_200b_moe_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]) -> ConfigContainer:
+    """Return a pre-training config for a custom Qwen3-VL 200B MoE variant.
+
+    This variant overrides both vision and language configs with custom layer counts,
+    hidden sizes, and MoE settings.
+    """
+    cfg = qwen3_vl_235b_a22b_pretrain_config(**user_kwargs)
+
+    # ------------------------------------------------------------------
+    # Vision overrides (HF vision config fields)
+    # ------------------------------------------------------------------
+    vision_cfg = cfg.model.vision_config
+    vision_cfg.depth = 45
+    vision_cfg.hidden_size = 1536
+    vision_cfg.patch_size = 16
+    vision_cfg.spatial_merge_size = 2
+    vision_cfg.num_heads = 16
+    vision_cfg.intermediate_size = 8960
+    if hasattr(vision_cfg, "head_dim"):
+        vision_cfg.head_dim = 96
+
+    # ------------------------------------------------------------------
+    # Language + MoE overrides (Megatron config fields)
+    # ------------------------------------------------------------------
+    model_cfg = cfg.model
+    model_cfg.num_layers = 45
+    model_cfg.hidden_size = 4096
+    # Must be >= tokenizer vocab size (HF Qwen3-VL tokenizer is 151669)
+    model_cfg.vocab_size = 151669
+    model_cfg.spatial_merge_size = 2
+    model_cfg.kv_channels = 128
+    model_cfg.num_attention_heads = 64
+    model_cfg.num_query_groups = 8
+    model_cfg.ffn_hidden_size = 11264
+
+    # Dense first 3 layers, remaining 42 as MoE layers
+    model_cfg.moe_layer_freq = [0, 0, 0] + [1] * 42
+    model_cfg.mlp_only_layers = [0, 1, 2]
+
+    model_cfg.num_moe_experts = 288
+    model_cfg.moe_router_topk = 8
+    model_cfg.moe_ffn_hidden_size = 1280
+    model_cfg.moe_shared_expert_intermediate_size = 1280
+
+    return cfg
+
+
+def qwen3_vl_200b_moe_mtp3_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]) -> ConfigContainer:
+    """Pre-training config for Qwen3-VL 200B MoE with 3 extra dense layers."""
+    cfg = qwen3_vl_200b_moe_pretrain_config(**user_kwargs)
+    # Add 3 dense layers at the end, keep the first 3 dense layers.
+    cfg.model.num_layers = 48
+    cfg.model.moe_layer_freq = [0, 0, 0] + [1] * 42 + [0, 0, 0]
+    cfg.model.mlp_only_layers = [0, 1, 2, 45, 46, 47]
+    return cfg
+
+
 def qwen3_vl_8b_finetune_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]) -> ConfigContainer:
     """Return a fine-tuning config for Qwen3-VL 8B Instruct.
     See `_qwen3_vl_common` for the full list of parameters.

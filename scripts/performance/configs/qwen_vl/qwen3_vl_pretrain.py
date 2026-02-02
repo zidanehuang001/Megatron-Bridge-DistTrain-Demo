@@ -20,11 +20,14 @@ from utils.precision import get_precision_config
 from megatron.bridge.recipes.qwen_vl.qwen3_vl import (
     qwen3_vl_30b_a3b_pretrain_config,
     qwen3_vl_235b_a22b_pretrain_config,
+    qwen3_vl_200b_moe_pretrain_config,
+    qwen3_vl_200b_moe_mtp3_pretrain_config,
 )
 from megatron.bridge.training.comm_overlap import CommOverlapConfig
 from megatron.bridge.training.config import ConfigContainer
 
 from .qwen3_vl_workload_base_configs import (
+    QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16,
     QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_B200_BF16,
     QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_B200_FP8_CS,
     QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_B200_FP8_MX,
@@ -116,6 +119,50 @@ def qwen3_vl_235b_a22b_pretrain_config_gb200(
         precision_config = get_precision_config(precision)
 
     cfg = qwen3_vl_235b_a22b_pretrain_config(
+        mock=mock,
+        precision_config=precision_config,
+        comm_overlap_config=CommOverlapConfig(tp_comm_overlap=True),
+        moe_flex_dispatcher_backend=base_cfg.moe_flex_dispatcher_backend,
+    )
+    set_workload_base_configs(cfg, base_cfg)
+    set_qwen3_vl_common_configs(cfg)
+
+    return cfg
+
+
+def qwen3_vl_200b_moe_pretrain_config_gb200(
+    precision: str = "bf16", mock: bool = True, config_variant: str = "v1"
+) -> ConfigContainer:
+    """GB200, baseline config."""
+    if precision == "bf16":
+        base_cfg = QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16
+        precision_config = get_precision_config(precision)
+    else:
+        raise ValueError("Only bf16 precision is currently supported for qwen3_vl_200b_moe on GB200.")
+
+    cfg = qwen3_vl_200b_moe_pretrain_config(
+        mock=mock,
+        precision_config=precision_config,
+        comm_overlap_config=CommOverlapConfig(tp_comm_overlap=True),
+        moe_flex_dispatcher_backend=base_cfg.moe_flex_dispatcher_backend,
+    )
+    set_workload_base_configs(cfg, base_cfg)
+    set_qwen3_vl_common_configs(cfg)
+
+    return cfg
+
+
+def qwen3_vl_200b_moe_mtp3_pretrain_config_gb200(
+    precision: str = "bf16", mock: bool = True, config_variant: str = "v1"
+) -> ConfigContainer:
+    """GB200, MTP3 config."""
+    if precision == "bf16":
+        base_cfg = QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16
+        precision_config = get_precision_config(precision)
+    else:
+        raise ValueError("Only bf16 precision is currently supported for qwen3_vl_200b_moe_mtp3 on GB200.")
+
+    cfg = qwen3_vl_200b_moe_mtp3_pretrain_config(
         mock=mock,
         precision_config=precision_config,
         comm_overlap_config=CommOverlapConfig(tp_comm_overlap=True),

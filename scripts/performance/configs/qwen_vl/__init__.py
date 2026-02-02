@@ -7,10 +7,12 @@ except ModuleNotFoundError:
 
 if HAVE_MEGATRON_BRIDGE:
     from .qwen3_vl_pretrain import (
+        qwen3_vl_200b_moe_mtp3_pretrain_config_gb200,
         qwen3_vl_30b_a3b_pretrain_config_b200,
         qwen3_vl_30b_a3b_pretrain_config_gb200,
         qwen3_vl_30b_a3b_pretrain_config_gb300,
         qwen3_vl_30b_a3b_pretrain_config_h100,
+        qwen3_vl_200b_moe_pretrain_config_gb200,
         qwen3_vl_235b_a22b_pretrain_config_b200,
         qwen3_vl_235b_a22b_pretrain_config_gb200,
         qwen3_vl_235b_a22b_pretrain_config_gb300,
@@ -18,6 +20,8 @@ if HAVE_MEGATRON_BRIDGE:
     )
 
 from .qwen3_vl_workload_base_configs import (
+    QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16,
+    QWEN3_VL_200B_MOE_MTP3_PRETRAIN_CONFIG_GB200_BF16,
     QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_B200_BF16,
     QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_B200_FP8_CS,
     QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_B200_FP8_MX,
@@ -44,6 +48,8 @@ from .qwen3_vl_workload_base_configs import (
 
 
 __all__ = [
+    "QWEN3_VL_200B_MOE_MTP3_PRETRAIN_CONFIG_GB200_BF16",
+    "QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16",
     "QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_GB300_BF16",
     "QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_GB300_FP8_CS",
     "QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_GB300_FP8_MX",
@@ -71,10 +77,12 @@ __all__ = [
 if HAVE_MEGATRON_BRIDGE:
     __all__.extend(
         [
+            "qwen3_vl_200b_moe_mtp3_pretrain_config_gb200",
             "qwen3_vl_30b_a3b_pretrain_config_b200",
             "qwen3_vl_30b_a3b_pretrain_config_gb200",
             "qwen3_vl_30b_a3b_pretrain_config_gb300",
             "qwen3_vl_30b_a3b_pretrain_config_h100",
+            "qwen3_vl_200b_moe_pretrain_config_gb200",
             "qwen3_vl_235b_a22b_pretrain_config_b200",
             "qwen3_vl_235b_a22b_pretrain_config_gb200",
             "qwen3_vl_235b_a22b_pretrain_config_gb300",

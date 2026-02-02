@@ -100,7 +100,6 @@ class MockVLMConversationProvider(DatasetProvider):
                 hf_path=self.hf_processor_path,
             ),
         )
-
         base_examples = self._make_base_examples()
 
         def _maybe_make(size: int) -> Optional[VLMConversationDataset]:

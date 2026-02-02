@@ -25,6 +25,12 @@ BASE_QWEN3_VL_235B_A22B_CONFIG = WorkloadBaseConfig(
     global_batch_size=1024,
 )
 
+BASE_QWEN3_VL_200B_MOE_CONFIG = WorkloadBaseConfig(
+    expert_model_parallel_size=8,
+    expert_tensor_parallel_size=1,
+    global_batch_size=1024,
+)
+
 
 BASE_QWEN3_VL_30B_A3B_CONFIG = WorkloadBaseConfig(
     expert_model_parallel_size=8,
@@ -138,6 +144,22 @@ QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_H100_FP8_CS = replace(
 )
 
 
+# Qwen3 200B MoE presets -----------------------------------------------------
+
+QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16 = replace(
+    BASE_QWEN3_VL_200B_MOE_CONFIG,
+    num_gpus=64,
+    pipeline_model_parallel_size=8,
+    expert_model_parallel_size=8,
+    moe_flex_dispatcher_backend="hybridep",
+    cuda_graph_impl="transformer_engine",
+    cuda_graph_scope=["attn", "moe_router", "moe_preprocess"],
+)
+
+# Qwen3 200B MoE MTP3 presets -------------------------------------------------
+
+QWEN3_VL_200B_MOE_MTP3_PRETRAIN_CONFIG_GB200_BF16 = QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16
+
 # Qwen3 30B A3B presets ------------------------------------------------------
 
 
@@ -234,6 +256,8 @@ QWEN3_VL_30B_A3B_PRETRAIN_CONFIG_H100_FP8_CS = replace(
 
 
 __all__ = [
+    "QWEN3_VL_200B_MOE_MTP3_PRETRAIN_CONFIG_GB200_BF16",
+    "QWEN3_VL_200B_MOE_PRETRAIN_CONFIG_GB200_BF16",
     "QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_GB300_BF16",
     "QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_GB300_FP8_CS",
     "QWEN3_VL_235B_A22B_PRETRAIN_CONFIG_GB300_FP8_MX",
