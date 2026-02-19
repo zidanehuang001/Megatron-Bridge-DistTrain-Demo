@@ -26,6 +26,7 @@ from megatron.bridge.data.vlm_datasets import (
     MockVLMConversationProvider,
     PreloadedVLMConversationProvider,
 )
+from megatron.bridge.data.vlm_datasets.processor_utils import apply_spatial_merge_size
 from megatron.bridge.recipes.qwen_vl.data.energon.task_encoder import QwenVLTaskEncoder
 from megatron.bridge.recipes.utils.optimizer_utils import distributed_fused_adam_with_cosine_annealing
 from megatron.bridge.recipes.utils.tokenizer_utils import DEFAULT_NULL_TOKENIZER_VOCAB_SIZE
@@ -173,7 +174,7 @@ def qwen3_vl_200b_moe_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]
     vision_cfg.depth = 45
     vision_cfg.hidden_size = 1536
     vision_cfg.patch_size = 16
-    vision_cfg.spatial_merge_size = 2
+    vision_cfg.spatial_merge_size = 4
     vision_cfg.num_heads = 16
     vision_cfg.intermediate_size = 8960
     if hasattr(vision_cfg, "head_dim"):
@@ -187,7 +188,7 @@ def qwen3_vl_200b_moe_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]
     model_cfg.hidden_size = 4096
     # Must be >= tokenizer vocab size (HF Qwen3-VL tokenizer is 151669)
     model_cfg.vocab_size = 151669
-    model_cfg.spatial_merge_size = 2
+    model_cfg.spatial_merge_size = 4
     model_cfg.kv_channels = 128
     model_cfg.num_attention_heads = 64
     model_cfg.num_query_groups = 8
@@ -208,6 +209,11 @@ def qwen3_vl_200b_moe_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]
 def qwen3_vl_200b_moe_mtp3_pretrain_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs]) -> ConfigContainer:
     """Pre-training config for Qwen3-VL 200B MoE with 3 extra dense layers."""
     cfg = qwen3_vl_200b_moe_pretrain_config(**user_kwargs)
+    cfg.model.spatial_merge_size = 4
+    if hasattr(cfg.model, "vision_config"):
+        cfg.model.vision_config.spatial_merge_size = 4
+    if hasattr(cfg, "dataset") and cfg.dataset is not None:
+        setattr(cfg.dataset, "spatial_merge_size", 4)
     # Add 3 dense layers at the end, keep the first 3 dense layers.
     cfg.model.num_layers = 48
     cfg.model.moe_layer_freq = [0, 0, 0] + [1] * 42 + [0, 0, 0]
@@ -480,6 +486,7 @@ def _qwen3_vl_common(
         # Use from_pretrained to ensure correct normalization (mean/std) and config (min_pixels)
         # matching Preloaded provider behavior.
         image_processor = Qwen2VLImageProcessor.from_pretrained(_processor_model)
+        apply_spatial_merge_size(image_processor, getattr(model_cfg, "spatial_merge_size", 2))
 
         dataset_cfg = EnergonProvider(
             seq_length=seq_length,
@@ -491,6 +498,7 @@ def _qwen3_vl_common(
             task_encoder=QwenVLTaskEncoder(
                 tokenizer=tokenizer,
                 image_processor=image_processor,
+                spatial_merge_size=getattr(image_processor, "spatial_merge_size", 2),
                 max_padding_length=seq_length,
                 min_pixels=200704,
                 max_pixels=1003520,
@@ -500,6 +508,9 @@ def _qwen3_vl_common(
         raise ValueError(
             f"Unsupported dataset_type '{dataset_type}'. Expected one of ['mock', 'preloaded', 'hf', 'energon']."
         )
+    if hasattr(dataset_cfg, "spatial_merge_size"):
+        dataset_cfg.spatial_merge_size = getattr(model_cfg, "spatial_merge_size", 2)
+
     # Config Container
     cfg = ConfigContainer(
         model=model_cfg,

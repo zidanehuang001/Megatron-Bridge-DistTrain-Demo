@@ -26,6 +26,7 @@ from typing import Any, Dict, List, Literal, Optional, Tuple
 from transformers import AutoProcessor
 
 from megatron.bridge.data.vlm_datasets.conversation_dataset import VLMConversationDataset
+from megatron.bridge.data.vlm_datasets.processor_utils import apply_spatial_merge_size
 from megatron.bridge.models.hf_pretrained.utils import is_safe_repo
 from megatron.bridge.training.config import DatasetBuildContext, DatasetProvider
 
@@ -184,6 +185,8 @@ class PreloadedVLMConversationProvider(DatasetProvider):
 
     # HF processor/model identifier (e.g., "Qwen/Qwen2.5-VL-3B-Instruct")
     hf_processor_path: str = "Qwen/Qwen2.5-VL-3B-Instruct"
+    # Spatial merge size for processor tokenization
+    spatial_merge_size: int = 2
 
     # Paths to preloaded datasets (JSON/JSONL). Any can be None.
     train_data_path: Optional[str] = None
@@ -231,6 +234,7 @@ class PreloadedVLMConversationProvider(DatasetProvider):
                 hf_path=self.hf_processor_path,
             ),
         )
+        apply_spatial_merge_size(processor, self.spatial_merge_size)
         train_ds = self._build_split_dataset(self.train_data_path, context.train_samples, processor)
         valid_ds = self._build_split_dataset(self.valid_data_path, context.valid_samples, processor)
         test_ds = self._build_split_dataset(self.test_data_path, context.test_samples, processor)

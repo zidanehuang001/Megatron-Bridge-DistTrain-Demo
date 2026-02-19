@@ -23,6 +23,7 @@ import torch
 from transformers import AutoProcessor
 
 from megatron.bridge.data.vlm_datasets.conversation_dataset import VLMConversationDataset
+from megatron.bridge.data.vlm_datasets.processor_utils import apply_spatial_merge_size
 from megatron.bridge.data.vlm_datasets.hf_dataset_makers import (
     make_cord_v2_dataset,
     make_cv17_dataset,
@@ -50,6 +51,8 @@ class HFDatasetConversationProvider(DatasetProvider):
 
     # HF processor/model identifier (e.g., "Qwen/Qwen2.5-VL-3B-Instruct")
     hf_processor_path: str
+    # Spatial merge size for processor tokenization
+    spatial_merge_size: int = 2
 
     # Select which maker to use. Must match a function defined in makers module
     # like `make_rdr_dataset`, `make_cord_v2_dataset`, `make_medpix_dataset`, `make_cv17_dataset`.
@@ -124,6 +127,7 @@ class HFDatasetConversationProvider(DatasetProvider):
                 hf_path=self.hf_processor_path,
             ),
         )
+        apply_spatial_merge_size(processor, self.spatial_merge_size)
 
         train_ds = self._build_split_dataset("train", context.train_samples, processor)
         valid_ds = self._build_split_dataset("validation", context.valid_samples, processor)

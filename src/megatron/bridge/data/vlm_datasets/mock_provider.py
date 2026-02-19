@@ -29,6 +29,7 @@ import numpy
 from PIL import Image
 
 from megatron.bridge.data.vlm_datasets.conversation_dataset import VLMConversationDataset
+from megatron.bridge.data.vlm_datasets.processor_utils import apply_spatial_merge_size
 from megatron.bridge.models.hf_pretrained.utils import is_safe_repo
 from megatron.bridge.training.config import DatasetBuildContext, DatasetProvider
 
@@ -60,6 +61,8 @@ class MockVLMConversationProvider(DatasetProvider):
 
     # Number of images per sample
     num_images: int = 1
+    # Spatial merge size for processor tokenization
+    spatial_merge_size: int = 2
 
     # Default dataloader type for VLM providers
     dataloader_type: Optional[Literal["single", "cyclic", "external"]] = "single"
@@ -100,6 +103,7 @@ class MockVLMConversationProvider(DatasetProvider):
                 hf_path=self.hf_processor_path,
             ),
         )
+        apply_spatial_merge_size(self._processor, self.spatial_merge_size)
         base_examples = self._make_base_examples()
 
         def _maybe_make(size: int) -> Optional[VLMConversationDataset]:

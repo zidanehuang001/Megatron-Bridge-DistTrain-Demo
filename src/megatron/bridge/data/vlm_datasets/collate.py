@@ -21,10 +21,12 @@ import warnings
 import torch
 import torch.nn.functional as F
 from PIL import Image  # noqa: F401  # may be used downstream by processors
+from torch.utils.data import get_worker_info
 
 from megatron.bridge.data.datasets.utils import IGNORE_INDEX
 from megatron.bridge.data.vlm_datasets.token_utils import extract_skipped_token_ids
 from megatron.bridge.training.utils.visual_inputs import Qwen2_5_VLVisualInputs
+from megatron.bridge.utils.common_utils import print_rank_0
 
 
 # Local message used when optional qwen_vl_utils dependency is missing
@@ -238,6 +240,35 @@ def qwen2_5_collate_fn(examples: list, processor) -> dict[str, torch.Tensor]:
             batch["pixel_values"] = batch_with["pixel_values"]
         if "image_grid_thw" in batch_with:
             batch["image_grid_thw"] = batch_with["image_grid_thw"]
+
+    if not getattr(qwen2_5_collate_fn, "_logged_token_stats", False):
+        worker_info = get_worker_info()
+        if worker_info is None or worker_info.id == 0:
+            input_ids = batch["input_ids"]
+            pad_id = getattr(getattr(processor, "tokenizer", processor), "pad_token_id", 0) or 0
+            non_pad = (input_ids != pad_id).sum(dim=1)
+            seq_len = input_ids.shape[1]
+            image_token_id = getattr(getattr(processor, "tokenizer", processor), "convert_tokens_to_ids")(
+                "<image>"
+            )
+            if image_token_id is None or image_token_id < 0:
+                image_counts = torch.zeros_like(non_pad)
+            else:
+                image_counts = (input_ids == image_token_id).sum(dim=1)
+            print_rank_0(
+                "[qwen2_5_collate_fn] input_ids shape={} seq_len={} nonpad(min/avg/max)={}/{:.1f}/{} "
+                "image_tokens(min/avg/max)={}/{:.1f}/{}".format(
+                    tuple(input_ids.shape),
+                    seq_len,
+                    int(non_pad.min().item()),
+                    float(non_pad.float().mean().item()),
+                    int(non_pad.max().item()),
+                    int(image_counts.min().item()),
+                    float(image_counts.float().mean().item()),
+                    int(image_counts.max().item()),
+                )
+            )
+            qwen2_5_collate_fn._logged_token_stats = True
 
     labels = batch["input_ids"].clone()[:, 1:].contiguous()
     labels = torch.cat([labels, -100 * torch.ones_like(labels[:, :1])], dim=1)
