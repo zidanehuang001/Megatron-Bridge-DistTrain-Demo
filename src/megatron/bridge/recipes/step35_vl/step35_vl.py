@@ -21,6 +21,7 @@ from megatron.bridge.recipes.qwen_vl.qwen3_vl import qwen3_vl_30b_a3b_pretrain_c
 from megatron.bridge.training.config import ConfigContainer
 
 _STEP35_VL_PROCESSOR_PATH = "stepfun-ai/Step3-VL-10B"
+_STEP35_VL_BOOTSTRAP_PATH = "Qwen/Qwen3-VL-30B-A3B-Instruct"
 
 
 def step35_vl_196b_a11b_pretrain_config(**user_kwargs: Any) -> ConfigContainer:
@@ -32,10 +33,9 @@ def step35_vl_196b_a11b_pretrain_config(**user_kwargs: Any) -> ConfigContainer:
       2) swap the model provider with Step35VLMoEModelProvider.
     """
     recommended_kwargs = {
-        # Use Step3-VL directly now that step35 bridge registration supports
-        # StepVL-style architectures in AutoBridge.
-        "hf_path": _STEP35_VL_PROCESSOR_PATH,
-        "trust_remote_code": True,
+        # Keep qwen_vl recipe untouched by bootstrapping from a native Qwen model.
+        # Step35 provider replacement happens below.
+        "hf_path": _STEP35_VL_BOOTSTRAP_PATH,
         # Keep Step3-VL processor behavior for VLM data formatting.
         "tokenizer_model": _STEP35_VL_PROCESSOR_PATH,
         "tensor_model_parallel_size": 8,
