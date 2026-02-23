@@ -228,6 +228,7 @@ class Qwen3VLVisionModel(VisionModule):
         grid_thw: torch.Tensor,
         inference_params: Optional[InferenceParams] = None,
         extra_block_kwargs: dict = None,
+        return_premerge: bool = False,
     ) -> torch.Tensor:
         """Forward function of the Qwen3 Vision Model. This function passes the input tensors
         through the embedding layer and then the transformer.
@@ -321,6 +322,10 @@ class Qwen3VLVisionModel(VisionModule):
             # So their length is seq_len // (spatial_merge_size^2)
             original_merged_seq_len = original_seq_len // (self.spatial_merge_size ** 2)
             deepstack_feature_lists = [feat[:original_merged_seq_len] for feat in deepstack_feature_lists]
+
+        if return_premerge:
+            split_sizes = grid_thw.prod(-1).tolist()
+            return torch.split(hidden_states, split_sizes), deepstack_feature_lists
 
         hidden_states = self.merger(hidden_states)
 

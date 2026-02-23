@@ -14,7 +14,7 @@
 from copy import deepcopy
 from dataclasses import dataclass, field
 from functools import partial
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 import torch.nn.functional as F
 from megatron.core.transformer.transformer_config import TransformerConfig
@@ -58,6 +58,13 @@ class Qwen3VLTransformerConfig(TransformerConfig):
     # Set this to accommodate the largest expected vision input.
     # If None, will be calculated from num_position_embeddings / spatial_merge_size^2
     max_vision_cuda_graph_seq_length: Optional[int] = None
+
+    # Optional per-layer attention pattern controls.
+    # Used by Step-3.5-style mixed attention where some layers use a different
+    # attention head layout (e.g., sliding layers with larger query-head count).
+    layer_types: Optional[List[str]] = None
+    attention_other_setting: Optional[Dict[str, Any]] = None
+    enable_mixed_attention_pattern: bool = False
 
 
 def get_vision_model_config(hf_config, megatron_config=None):

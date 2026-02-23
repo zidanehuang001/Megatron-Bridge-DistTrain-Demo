@@ -52,6 +52,7 @@ class Qwen3VLCommonKwargs(TypedDict, total=False):
 
     # Core identifiers
     hf_path: str
+    trust_remote_code: bool
     dir: Optional[str]
     name: str
     # Dataset configuration
@@ -277,6 +278,7 @@ def qwen3_vl_235b_a22b_finetune_config(**user_kwargs: Unpack[Qwen3VLCommonKwargs
 
 def _qwen3_vl_common(
     hf_path: str,
+    trust_remote_code: bool = False,
     dir: Optional[str] = None,
     name: str = "default",
     # Dataset configuration
@@ -383,7 +385,7 @@ def _qwen3_vl_common(
     checkpoint_dir = os.path.join(run_output_dir, "checkpoints")
     tensorboard_dir = os.path.join(run_output_dir, "tb_logs")
 
-    bridge = AutoBridge.from_hf_pretrained(hf_path)
+    bridge = AutoBridge.from_hf_pretrained(hf_path, trust_remote_code=trust_remote_code)
     model_cfg = bridge.to_megatron_provider(load_weights=False)
     model_cfg.tensor_model_parallel_size = tensor_model_parallel_size
     model_cfg.pipeline_model_parallel_size = pipeline_model_parallel_size

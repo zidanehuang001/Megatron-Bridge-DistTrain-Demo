@@ -61,3 +61,48 @@ class Qwen2_5_VLVisualInputs:
             kwargs["image_grid_thw"] = image_grid_thw.view(-1, image_grid_thw.size(-1))
 
         return kwargs
+
+
+@dataclass
+class StepVLVisualInputs:
+    """Container for Step3/Step35-VL visual modality tensors.
+
+    Keeps a superset of fields from Step3-VL style processors and remains
+    compatible with existing qwen-style collate outputs.
+    """
+
+    pixel_values: Optional[torch.Tensor] = None
+    image_grid_thw: Optional[torch.Tensor] = None
+    patch_pixel_values: Optional[torch.Tensor] = None
+    num_patches: Optional[torch.Tensor] = None
+
+    def as_model_kwargs(self) -> dict[str, torch.Tensor]:
+        result: dict[str, torch.Tensor] = {}
+        for f in fields(self):
+            value = getattr(self, f.name)
+            if value is not None:
+                result[f.name] = value
+        return result
+
+    def normalized_for_model(self) -> dict[str, torch.Tensor]:
+        kwargs = self.as_model_kwargs()
+
+        pixel_values = kwargs.get("pixel_values")
+        if isinstance(pixel_values, torch.Tensor) and pixel_values.dim() == 5:
+            b, n, c, h, w = pixel_values.shape
+            kwargs["pixel_values"] = pixel_values.view(b * n, c, h, w)
+
+        image_grid_thw = kwargs.get("image_grid_thw")
+        if isinstance(image_grid_thw, torch.Tensor) and image_grid_thw.dim() == 3:
+            kwargs["image_grid_thw"] = image_grid_thw.view(-1, image_grid_thw.size(-1))
+
+        patch_pixel_values = kwargs.get("patch_pixel_values")
+        if isinstance(patch_pixel_values, torch.Tensor) and patch_pixel_values.dim() == 5:
+            b, n, c, h, w = patch_pixel_values.shape
+            kwargs["patch_pixel_values"] = patch_pixel_values.view(b * n, c, h, w)
+
+        num_patches = kwargs.get("num_patches")
+        if isinstance(num_patches, torch.Tensor) and num_patches.dim() > 1:
+            kwargs["num_patches"] = num_patches.view(-1)
+
+        return kwargs

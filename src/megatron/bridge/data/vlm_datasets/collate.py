@@ -24,7 +24,7 @@ from PIL import Image  # noqa: F401  # may be used downstream by processors
 
 from megatron.bridge.data.datasets.utils import IGNORE_INDEX
 from megatron.bridge.data.vlm_datasets.token_utils import extract_skipped_token_ids
-from megatron.bridge.training.utils.visual_inputs import Qwen2_5_VLVisualInputs
+from megatron.bridge.training.utils.visual_inputs import StepVLVisualInputs
 
 
 # Local message used when optional qwen_vl_utils dependency is missing
@@ -238,6 +238,10 @@ def qwen2_5_collate_fn(examples: list, processor) -> dict[str, torch.Tensor]:
             batch["pixel_values"] = batch_with["pixel_values"]
         if "image_grid_thw" in batch_with:
             batch["image_grid_thw"] = batch_with["image_grid_thw"]
+        if "patch_pixel_values" in batch_with:
+            batch["patch_pixel_values"] = batch_with["patch_pixel_values"]
+        if "num_patches" in batch_with:
+            batch["num_patches"] = batch_with["num_patches"]
 
     labels = batch["input_ids"].clone()[:, 1:].contiguous()
     labels = torch.cat([labels, -100 * torch.ones_like(labels[:, :1])], dim=1)
@@ -265,14 +269,20 @@ def qwen2_5_collate_fn(examples: list, processor) -> dict[str, torch.Tensor]:
     batch["labels"] = batch["labels"].masked_fill(loss_mask_t == 0, -100)
     batch["loss_mask"] = loss_mask_t
     # Build Qwen2VL visual inputs object and attach to batch; remove raw keys
-    visual_inputs = Qwen2_5_VLVisualInputs(
+    visual_inputs = StepVLVisualInputs(
         pixel_values=batch.get("pixel_values"),
         image_grid_thw=batch.get("image_grid_thw"),
+        patch_pixel_values=batch.get("patch_pixel_values"),
+        num_patches=batch.get("num_patches"),
     )
     if "pixel_values" in batch:
         del batch["pixel_values"]
     if "image_grid_thw" in batch:
         del batch["image_grid_thw"]
+    if "patch_pixel_values" in batch:
+        del batch["patch_pixel_values"]
+    if "num_patches" in batch:
+        del batch["num_patches"]
     batch["visual_inputs"] = visual_inputs
     return batch
 
@@ -495,14 +505,20 @@ def default_collate_fn(examples: list, processor) -> dict[str, torch.Tensor]:
     batch["labels"] = batch["labels"].masked_fill(loss_mask_t == 0, -100)
     batch["loss_mask"] = loss_mask_t
     # Build Qwen2VL visual inputs object and attach to batch; remove raw keys
-    visual_inputs = Qwen2_5_VLVisualInputs(
+    visual_inputs = StepVLVisualInputs(
         pixel_values=batch.get("pixel_values"),
         image_grid_thw=batch.get("image_grid_thw"),
+        patch_pixel_values=batch.get("patch_pixel_values"),
+        num_patches=batch.get("num_patches"),
     )
     if "pixel_values" in batch:
         del batch["pixel_values"]
     if "image_grid_thw" in batch:
         del batch["image_grid_thw"]
+    if "patch_pixel_values" in batch:
+        del batch["patch_pixel_values"]
+    if "num_patches" in batch:
+        del batch["num_patches"]
     batch["visual_inputs"] = visual_inputs
     return batch
 
@@ -511,6 +527,8 @@ def default_collate_fn(examples: list, processor) -> dict[str, torch.Tensor]:
 COLLATE_FNS = {
     "Qwen2_5_VLProcessor": qwen2_5_collate_fn,
     "Qwen3VLProcessor": qwen2_5_collate_fn,
+    "StepVLProcessor": qwen2_5_collate_fn,
+    "Step3VLProcessor": qwen2_5_collate_fn,
     "NemotronNanoVLV2Processor": nemotron_nano_v2_vl_collate_fn,
     "PixtralProcessor": ministral3_collate_fn,  # Ministral3 uses PixtralProcessor
     "default": default_collate_fn,
