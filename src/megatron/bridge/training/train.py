@@ -52,10 +52,14 @@ from megatron.core.utils import (
     get_model_config,
     get_attr_wrapped_model,
 )
-from megatron.core.transformer.vision_cuda_graphs import (
-    VisionTECudaGraphHelper,
-    get_vision_cuda_graph_seq_length,
-)
+try:
+    from megatron.core.transformer.cuda_graphs import (
+        VisionTECudaGraphHelper,
+        get_vision_cuda_graph_seq_length,
+    )
+except ImportError:
+    VisionTECudaGraphHelper = None
+    get_vision_cuda_graph_seq_length = None
 from modelopt.torch.distill.plugins.megatron import get_tensor_shapes_adjust_fn_for_distillation
 
 from megatron.bridge.training import fault_tolerance
@@ -372,28 +376,38 @@ def train(
         if _should_skip_and_handle_iteration(global_state, train_data_iterator, pg_collection):
             continue
 
-        # Capture CUDA Graphs after warmup.
-        if (
+        # Capture LM and vision CUDA Graphs after warmup.
+        # Important: defer manual-hook registration until both capture paths finish.
+        should_capture_cuda_graphs = (
             model_config.cuda_graph_impl == "transformer_engine"
             and cuda_graph_helper is not None
             and not cuda_graph_helper.graphs_created()
             and global_state.train_state.step - start_iteration == model_config.cuda_graph_warmup_steps
-        ):
-            if model_config.cuda_graph_warmup_steps > 0 and should_toggle_forward_pre_hook:
-                disable_forward_pre_hook(model, param_sync=False)
-            cuda_graph_helper.create_cudagraphs()
-            if model_config.cuda_graph_warmup_steps > 0 and should_toggle_forward_pre_hook:
-                enable_forward_pre_hook(model)
-                cuda_graph_helper.cuda_graph_set_manual_hooks()
-
-        # Capture Vision Encoder CUDA Graphs after warmup (separate from language model).
-        if (
+        )
+        should_capture_vision_cuda_graphs = (
             vision_cuda_graph_helper is not None
             and not vision_cuda_graph_helper.graphs_created()
             and global_state.train_state.step - start_iteration == model_config.cuda_graph_warmup_steps
-        ):
-            vision_cuda_graph_helper.create_cudagraphs()
-            vision_cuda_graph_helper.cuda_graph_set_manual_hooks()
+        )
+        if should_capture_cuda_graphs or should_capture_vision_cuda_graphs:
+            if model_config.cuda_graph_warmup_steps > 0 and should_toggle_forward_pre_hook:
+                disable_forward_pre_hook(model, param_sync=False)
+
+            if should_capture_cuda_graphs:
+                cuda_graph_helper.create_cudagraphs()
+            if should_capture_vision_cuda_graphs:
+                # TE graph capture requires hook-free callables at capture time.
+                for layer in getattr(vision_cuda_graph_helper, "callables", []):
+                    _clear_module_hooks_for_cuda_graph(layer)
+                vision_cuda_graph_helper.create_cudagraphs()
+
+            if model_config.cuda_graph_warmup_steps > 0 and should_toggle_forward_pre_hook:
+                enable_forward_pre_hook(model)
+
+            if should_capture_cuda_graphs:
+                cuda_graph_helper.cuda_graph_set_manual_hooks()
+            if should_capture_vision_cuda_graphs:
+                vision_cuda_graph_helper.cuda_graph_set_manual_hooks()
 
         # Run training step.
         fault_tolerance.on_training_step_start(global_state)
@@ -1010,6 +1024,16 @@ def disable_forward_pre_hook(model: list[DDP], param_sync: bool = True) -> None:
     for model_chunk in model:
         assert isinstance(model_chunk, DDP)
         model_chunk.disable_forward_pre_hook(param_sync=param_sync)
+
+
+def _clear_module_hooks_for_cuda_graph(module: torch.nn.Module) -> None:
+    """Clear existing hooks to satisfy TE make_graphed_callables assertions."""
+    if hasattr(module, "_forward_pre_hooks"):
+        module._forward_pre_hooks.clear()
+    if hasattr(module, "_forward_hooks"):
+        module._forward_hooks.clear()
+    if hasattr(module, "_backward_hooks"):
+        module._backward_hooks.clear()
 
 
 def force_param_sync(model: list[DDP]) -> None:
